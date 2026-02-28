@@ -44,7 +44,10 @@ export class Game {
   private keys: Set<string> = new Set()
   private prevKeys: Set<string> = new Set()
 
+  private isTouchDevice: boolean
+
   constructor(canvas: HTMLCanvasElement) {
+    this.isTouchDevice = ('ontouchstart' in window) || navigator.maxTouchPoints > 0
     this.canvas = canvas
     this.ctx = canvas.getContext('2d')!
     this.world = new World()
@@ -53,6 +56,23 @@ export class Game {
     this.eggDisplay = new EggDisplay()
 
     this.setupInput()
+  }
+
+  /** Virtuelle Taste drücken (für Touch-Buttons) */
+  public virtualKeyDown(code: string): void {
+    this.keys.add(code)
+  }
+
+  /** Virtuelle Taste loslassen (für Touch-Buttons) */
+  public virtualKeyUp(code: string): void {
+    this.keys.delete(code)
+  }
+
+  /** Tippen auf den Canvas startet das Spiel im READY-Zustand */
+  public tapToStart(): void {
+    if (this.state === 'READY') {
+      this.startNewRun()
+    }
   }
 
   private setupInput(): void {
@@ -357,11 +377,19 @@ export class Game {
 
     ctx.fillStyle = '#ffffff'
     ctx.font = '20px monospace'
-    ctx.fillText('↑ oder LEERTASTE zum Starten', CANVAS_W / 2, CANVAS_H / 2 + 2)
+    if (this.isTouchDevice) {
+      ctx.fillText('Tippe ▲ zum Starten', CANVAS_W / 2, CANVAS_H / 2 + 2)
+    } else {
+      ctx.fillText('↑ oder LEERTASTE zum Starten', CANVAS_W / 2, CANVAS_H / 2 + 2)
+    }
 
     ctx.fillStyle = '#aabbff'
     ctx.font = '14px monospace'
-    ctx.fillText('↑ Springen   |   ↓ Ducken   |   LEERTASTE Pause', CANVAS_W / 2, CANVAS_H / 2 + 30)
+    if (this.isTouchDevice) {
+      ctx.fillText('▲ Springen   |   ▼ Ducken (halten)   |   ⏸ Pause', CANVAS_W / 2, CANVAS_H / 2 + 30)
+    } else {
+      ctx.fillText('↑ Springen   |   ↓ Ducken   |   LEERTASTE Pause', CANVAS_W / 2, CANVAS_H / 2 + 30)
+    }
 
     ctx.fillStyle = '#88ccff'
     ctx.font = '13px monospace'
@@ -389,7 +417,11 @@ export class Game {
 
     ctx.fillStyle = '#aabbff'
     ctx.font = '16px monospace'
-    ctx.fillText('LEERTASTE zum Weiterspielen', CANVAS_W / 2, CANVAS_H / 2 + 42)
+    if (this.isTouchDevice) {
+      ctx.fillText('⏸ oder ▲ zum Weiterspielen', CANVAS_W / 2, CANVAS_H / 2 + 42)
+    } else {
+      ctx.fillText('LEERTASTE zum Weiterspielen', CANVAS_W / 2, CANVAS_H / 2 + 42)
+    }
 
     ctx.restore()
   }

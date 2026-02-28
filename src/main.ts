@@ -26,6 +26,37 @@ resize()
 // Game instance
 const game = new Game(canvas)
 
+// Touch-Controls verdrahten (nur auf Touch-Geräten)
+const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0
+if (isTouch) {
+  /** Verbindet einen Button mit einer virtuellen Taste (halten-Semantik) */
+  function wireBtn(id: string, code: string): void {
+    const btn = document.getElementById(id)
+    if (!btn) return
+    btn.addEventListener('touchstart', (e) => {
+      e.preventDefault()
+      game.virtualKeyDown(code)
+    }, { passive: false })
+    btn.addEventListener('touchend', (e) => {
+      e.preventDefault()
+      game.virtualKeyUp(code)
+    }, { passive: false })
+    btn.addEventListener('touchcancel', () => {
+      game.virtualKeyUp(code)
+    })
+  }
+
+  wireBtn('btn-pause', 'Space')
+  wireBtn('btn-up', 'ArrowUp')
+  wireBtn('btn-down', 'ArrowDown')
+
+  // Tippen auf den Canvas startet das Spiel (nur im READY-Zustand wirksam)
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault()
+    game.tapToStart()
+  }, { passive: false })
+}
+
 // Game loop using requestAnimationFrame
 let lastTime = 0
 
