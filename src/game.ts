@@ -4,7 +4,7 @@ import { Player, DINO_COLORS } from './player'
 import { ObstacleManager, Tunnel, CarnivoreRex } from './obstacle'
 import { World } from './world'
 import { EggDisplay } from './egg'
-import { playJump, playDuck, playHit, playHatch } from './audio'
+import { playJump, playDuck, playHit, playHatch, playPause, playResume } from './audio'
 
 const CANVAS_W = 800
 const CANVAS_H = 320
@@ -15,7 +15,7 @@ const BASE_SPEED = 2.5
 // Max speed
 const MAX_SPEED = 4.0
 
-type GameState = 'READY' | 'PLAYING' | 'HIT_FREEZE' | 'ROUND_END' | 'HATCHING'
+type GameState = 'READY' | 'PLAYING' | 'PAUSED' | 'HIT_FREEZE' | 'ROUND_END' | 'HATCHING'
 
 export class Game {
   private canvas: HTMLCanvasElement
@@ -100,6 +100,9 @@ export class Game {
       case 'PLAYING':
         this.updatePlaying(dt)
         break
+      case 'PAUSED':
+        this.updatePaused()
+        break
       case 'HIT_FREEZE':
         this.updateHitFreeze(dt)
         break
@@ -116,12 +119,27 @@ export class Game {
   }
 
   private updateReady(): void {
-    if (this.isJustPressed('Space') || this.isJustPressed('ArrowUp')) {
+    if (this.isJustPressed('ArrowUp') || this.isJustPressed('Space')) {
       this.startNewRun()
     }
   }
 
+  private updatePaused(): void {
+    if (this.isJustPressed('Space') || this.isJustPressed('Escape')) {
+      playResume()
+      this.state = 'PLAYING'
+    }
+  }
+
   private updatePlaying(dt: number): void {
+    // Pause toggle: Space pauses, ↑ is jump-only
+    if (this.isJustPressed('Space') || this.isJustPressed('Escape')) {
+      playPause()
+      this.state = 'PAUSED'
+      this.prevKeys = new Set(this.keys) // consume keypress
+      return
+    }
+
     this.elapsedMs += dt
     this.sessionMs += dt
 
@@ -131,8 +149,8 @@ export class Game {
       this.speed = Math.min(MAX_SPEED, BASE_SPEED + t * 0.04)
     }
 
-    // Input
-    const jumpPressed = this.isJustPressed('Space') || this.isJustPressed('ArrowUp')
+    // Input – jump only via ↑, Space is now pause
+    const jumpPressed = this.isJustPressed('ArrowUp')
     const duckHeld = this.keys.has('ArrowDown')
 
     if (jumpPressed && !duckHeld) {
@@ -206,50 +224,35 @@ export class Game {
   }
 
   private checkCollisions(): void {
-    const pHit = this.player.getHitbox()
+    const playerLeft = this.player.x + this.player.bodyW * 0.15
+    const playerRight = this.player.x + this.player.bodyW * 0.85
 
-    // Check tunnels
+    // ── Tunnels ──────────────────────────────────────────────────────────────
+    // Rule: player must be ducking the entire time they're inside the tunnel.
+    // No hitbox math needed – just check X overlap with the tunnel zone.
     for (const tunnel of this.obstacles.tunnels) {
-      if (this.player.state !== 'ducking') {
-        // Player is upright → check if player's head enters tunnel top section
-        // Collision when player x overlaps tunnel and player is NOT ducking
-        const topBox = tunnel.getTopHitbox()
-        // Check if player hitbox overlaps the tunnel arch (top wall) or side walls
-        const wallBoxes = tunnel.getWallHitboxes()
-        for (const box of wallBoxes) {
-          if (this.overlaps(pHit, box)) {
-            this.onHit()
-            return
-          }
-        }
-        // Also check top arch
-        if (this.overlaps(pHit, topBox)) {
-          this.onHit()
-          return
-        }
-      } else {
-        // Ducking: only side walls are danger
-        const wallBoxes = tunnel.getWallHitboxes()
-        for (const box of wallBoxes) {
-          if (this.overlaps(pHit, box)) {
-            this.onHit()
-            return
-          }
-        }
+      const tunnelLeft = tunnel.x
+      const tunnelRight = tunnel.x + tunnel.w
+
+      const inTunnel = playerRight > tunnelLeft && playerLeft < tunnelRight
+      if (inTunnel && this.player.state !== 'ducking') {
+        this.onHit()
+        return
       }
     }
 
-    // Check T-Rexes
+    // ── T-Rexes ──────────────────────────────────────────────────────────────
+    // Safe when jumping high enough above the rex.
     for (const rex of this.obstacles.rexes) {
       const rHit = rex.getHitbox()
-      if (this.player.state === 'jumping' || this.player.state === 'ducking') {
-        // Safe if jumping (over the rex) – check if player is actually above
-        if (this.player.state === 'jumping') {
-          const playerBottom = this.player.y + this.player.bodyH
-          const rexTop = GROUND_Y - rex.h * 0.8
-          if (playerBottom < rexTop) continue // safely above
-        }
+
+      if (this.player.state === 'jumping') {
+        const playerBottom = this.player.y + this.player.bodyH
+        const rexTop = GROUND_Y - rex.h * 0.75
+        if (playerBottom < rexTop) continue // clearly airborne above rex
       }
+
+      const pHit = this.player.getHitbox()
       if (this.overlaps(pHit, rHit)) {
         this.onHit()
         return
@@ -297,6 +300,8 @@ export class Game {
     // State overlays
     if (this.state === 'READY') {
       this.drawReadyScreen(ctx)
+    } else if (this.state === 'PAUSED') {
+      this.drawPauseScreen(ctx)
     } else if (this.state === 'ROUND_END') {
       this.drawRoundEnd(ctx)
     }
@@ -348,19 +353,43 @@ export class Game {
     ctx.fillStyle = '#f5e6a0'
     ctx.font = 'bold 42px monospace'
     ctx.textAlign = 'center'
-    ctx.fillText('🦕 DINOBABY', CANVAS_W / 2, CANVAS_H / 2 - 40)
+    ctx.fillText('🦕 DINOBABY', CANVAS_W / 2, CANVAS_H / 2 - 42)
 
     ctx.fillStyle = '#ffffff'
     ctx.font = '20px monospace'
-    ctx.fillText('LEERTASTE zum Starten', CANVAS_W / 2, CANVAS_H / 2 + 5)
+    ctx.fillText('↑ oder LEERTASTE zum Starten', CANVAS_W / 2, CANVAS_H / 2 + 2)
 
     ctx.fillStyle = '#aabbff'
     ctx.font = '14px monospace'
-    ctx.fillText('↑ Springen   |   ↓ Ducken', CANVAS_W / 2, CANVAS_H / 2 + 35)
+    ctx.fillText('↑ Springen   |   ↓ Ducken   |   LEERTASTE Pause', CANVAS_W / 2, CANVAS_H / 2 + 30)
 
     ctx.fillStyle = '#88ccff'
     ctx.font = '13px monospace'
-    ctx.fillText('Überquere T-Rexe & ducke durch Tunnel!', CANVAS_W / 2, CANVAS_H / 2 + 60)
+    ctx.fillText('Halte ↓ gedrückt im Tunnel  ·  Springe über T-Rexe!', CANVAS_W / 2, CANVAS_H / 2 + 56)
+
+    ctx.restore()
+  }
+
+  private drawPauseScreen(ctx: CanvasRenderingContext2D): void {
+    ctx.save()
+
+    ctx.fillStyle = 'rgba(26, 26, 46, 0.75)'
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H)
+
+    // Pulsing pause icon (two bars)
+    const pulse = 0.75 + 0.25 * Math.sin(Date.now() / 300)
+    ctx.fillStyle = `rgba(245, 230, 160, ${pulse})`
+    ctx.fillRect(CANVAS_W / 2 - 20, CANVAS_H / 2 - 52, 14, 40)
+    ctx.fillRect(CANVAS_W / 2 + 6, CANVAS_H / 2 - 52, 14, 40)
+
+    ctx.fillStyle = '#f5e6a0'
+    ctx.font = 'bold 28px monospace'
+    ctx.textAlign = 'center'
+    ctx.fillText('PAUSE', CANVAS_W / 2, CANVAS_H / 2 + 12)
+
+    ctx.fillStyle = '#aabbff'
+    ctx.font = '16px monospace'
+    ctx.fillText('LEERTASTE zum Weiterspielen', CANVAS_W / 2, CANVAS_H / 2 + 42)
 
     ctx.restore()
   }
